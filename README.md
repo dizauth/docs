@@ -6,13 +6,13 @@ Start with the [design challenges](risks/design-challenges.md), then the [archit
 
 | Folder | What goes there | Documents |
 | --- | --- | --- |
-| `business/` | Market, positioning, pricing | [market-landscape](business/market-landscape.md), [positioning](business/positioning.md) |
 | `risks/` | Open challenges and risk tracking | [design-challenges](risks/design-challenges.md) |
+| `guides/` | User-facing guides (empty) | [README](guides/README.md) |
 | `product/` | Console and product specs | [console](product/console.md) |
 | `architecture/` | Planes, request path, storage, stack, availability | [availability](architecture/availability.md), [overview](architecture/overview.md), [request-path-and-consistency](architecture/request-path-and-consistency.md), [stack](architecture/stack.md), [storage](architecture/storage.md) |
 | `api/` | gRPC and REST interfaces | [interfaces](api/interfaces.md) |
 | `security/` | Controls and threat model | [controls](security/controls.md), [threat-model](security/threat-model.md) |
-| `engineering/` | Repositories and conventions | [repositories](engineering/repositories.md) |
+| `engineering/` | Repositories and conventions | [contributor-docs](engineering/contributor-docs.md), [repositories](engineering/repositories.md) |
 | `roadmap/` | Build order | [build-order](roadmap/build-order.md) |
 | `decisions/` | Decisions and ADRs | [open-decisions](decisions/open-decisions.md) |
 | `operations/` | Runbooks (empty) | [README](operations/README.md) |
@@ -20,4 +20,7 @@ Start with the [design challenges](risks/design-challenges.md), then the [archit
 | `research/` | Benchmarks and interviews (empty) | [README](research/README.md) |
 | `legal/` | Licensing and terms (empty) | [README](legal/README.md) |
 
-The original design page is kept at [archive/authz-platform-design.html](archive/authz-platform-design.html).
+
+## Contributing
+
+See the [contribution guide](https://github.com/dizauth/.github/blob/main/CONTRIBUTING.md).
