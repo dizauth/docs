@@ -21,6 +21,10 @@ Start with the [design challenges](risks/design-challenges.md), then the [archit
 | `legal/` | Licensing and terms (empty) | [README](legal/README.md) |
 
 
+## The name
+
+[What does Diz mean?](name.md)
+
 ## Contributing
 
 See the [contribution guide](https://github.com/dizauth/.github/blob/main/CONTRIBUTING.md).
