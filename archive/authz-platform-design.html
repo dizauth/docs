@@ -1,0 +1,557 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>AuthZ Platform Design</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column, diagrams in scrollable frames, tables for reference material.
+   Teal = data plane (hot path), indigo = control plane, amber = cost or risk. */
+:root {
+  --bg: #F2F5F7;
+  --surface: #FFFFFF;
+  --ink: #121C26;
+  --muted: #4F5F6E;
+  --line: #CBD5DD;
+  --edge: #6F8190;
+  --data: #0B6B77;
+  --ctl: #4A55A2;
+  --risk: #A85400;
+  --data-fill: rgba(11, 107, 119, 0.07);
+  --ctl-fill: rgba(74, 85, 162, 0.07);
+  --pg-fill: rgba(18, 28, 38, 0.035);
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C141A; --surface: #121D25; --ink: #E3EAF0; --muted: #95A6B5; --line: #2A3A47; --edge: #6C8091;
+    --data: #4CC2CF; --ctl: #9DA8F2; --risk: #F0A04B;
+    --data-fill: rgba(76, 194, 207, 0.08); --ctl-fill: rgba(157, 168, 242, 0.08); --pg-fill: rgba(227, 234, 240, 0.04);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C141A; --surface: #121D25; --ink: #E3EAF0; --muted: #95A6B5; --line: #2A3A47; --edge: #6C8091;
+  --data: #4CC2CF; --ctl: #9DA8F2; --risk: #F0A04B;
+  --data-fill: rgba(76, 194, 207, 0.08); --ctl-fill: rgba(157, 168, 242, 0.08); --pg-fill: rgba(227, 234, 240, 0.04);
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6; }
+.wrap {
+  max-width: 1120px; margin: 0 auto; padding-block: 32px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1 { font-size: clamp(26px, 4vw, 36px); line-height: 1.15; margin: 0 0 12px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; font-weight: 600; text-wrap: balance; }
+h3 { font-size: 15px; line-height: 1.35; margin: 0 0 6px; font-weight: 600; }
+p { margin: 0 0 12px; max-width: 74ch; }
+a { color: var(--data); }
+.lead { font-size: 17px; color: var(--muted); max-width: 70ch; }
+.kicker { font: 500 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 20px 0 8px; padding: 12px 0; border-block: 1px solid var(--line); font: 500 12.5px var(--mono); }
+nav.toc a { color: var(--ink); text-decoration: none; }
+nav.toc a:hover { color: var(--data); text-decoration: underline; }
+section { margin-top: 48px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; margin-top: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; min-width: 0; }
+.card p { font-size: 14px; max-width: none; }
+.card p:last-child { margin-bottom: 0; }
+.card .decide { color: var(--ink); }
+.card .decide b { font: 500 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--data); margin-right: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font: 400 12px var(--mono); color: var(--muted); margin: 12px 0 0; }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 1.5px solid; border-radius: 2px; }
+.legend .d::before { border-color: var(--data); background: var(--data-fill); }
+.legend .c::before { border-color: var(--ctl); background: var(--ctl-fill); }
+.legend .r::before { border-color: var(--risk); }
+.legend .a::before { border: 0; border-top: 2px dashed var(--ink); border-radius: 0; height: 0; width: 16px; vertical-align: 3px; }
+figure { margin: 14px 0 20px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 10px; }
+.scroll svg { display: block; width: 100%; height: auto; }
+.w1 { min-width: 900px; } .w2 { min-width: 760px; }
+figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; max-width: 80ch; }
+ul.tight { margin: 0 0 12px; padding-left: 20px; max-width: 76ch; }
+ul.tight li { margin-bottom: 6px; }
+.tw { overflow-x: auto; margin: 12px 0 20px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font: 500 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+td:first-child { font-weight: 600; }
+td code, li code, p code { font: 400 12.5px var(--mono); background: var(--pg-fill); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+td.m, .m { font-family: var(--mono); font-size: 12.5px; }
+.tw td.nw { white-space: nowrap; }
+pre { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px; overflow-x: auto; font: 400 12.5px/1.55 var(--mono); margin: 12px 0 20px; }
+.src { font-size: 13px; color: var(--muted); }
+.src li { margin-bottom: 4px; }
+
+/* Diagram styling (classes only; no style tags inside the SVGs) */
+.dia { color: var(--ink); font-family: var(--sans); }
+.dia .bx { fill: var(--surface); stroke: var(--edge); stroke-width: 1.2; }
+.dia .bd { fill: var(--surface); stroke: var(--data); stroke-width: 1.5; }
+.dia .bc { fill: var(--surface); stroke: var(--ctl); stroke-width: 1.5; }
+.dia .pn { fill: none; stroke: var(--line); stroke-width: 1; }
+.dia .pl { stroke-width: 1; stroke-dasharray: 5 4; }
+.dia .pl.d { fill: var(--data-fill); stroke: var(--data); }
+.dia .pl.c { fill: var(--ctl-fill); stroke: var(--ctl); }
+.dia .pl.g { fill: var(--pg-fill); stroke: var(--edge); }
+.dia .t { font-size: 12px; font-weight: 600; fill: var(--ink); text-anchor: middle; }
+.dia .s { font-size: 11px; fill: var(--muted); text-anchor: middle; }
+.dia .s.l { text-anchor: start; }
+.dia .s.r { fill: var(--risk); }
+.dia .s.g { fill: var(--data); }
+.dia .lab { font: 500 10.5px var(--mono); letter-spacing: 0.08em; fill: var(--muted); }
+.dia .lab.d { fill: var(--data); }
+.dia .lab.c { fill: var(--ctl); }
+.dia .ar { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+.dia .ar.dash { stroke-dasharray: 5 4; }
+.dia .ar.risk { stroke: var(--risk); stroke-width: 2; }
+.dia .ar.hit { stroke: var(--data); stroke-width: 2; }
+.dia .br { stroke: var(--edge); stroke-width: 1.2; fill: none; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="kicker">System design · authorization as a service</div>
+  <h1>AuthZ as a service: challenge, architecture, interfaces</h1>
+  <p class="lead">A relationship-based authorization service in Rust, with PostgreSQL as the only stateful dependency, REST and gRPC front doors, and a React console. This page argues with the idea first, then lays out the design that survives the arguments.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#challenge">1 Challenge</a><a href="#architecture">2 Architecture</a><a href="#path">3 Request path</a><a href="#interfaces">4 Interfaces</a><a href="#security">5 Security</a><a href="#availability">6 Availability</a><a href="#console">7 Console</a><a href="#repos">8 Repositories</a><a href="#decisions">9 Decisions</a>
+  </nav>
+</header>
+
+<section id="challenge">
+  <h2>1 · Challenge the idea</h2>
+  <p>The category is not empty. Permify, the service you are comparing against, was acquired by FusionAuth in November 2025, which says it will keep the project open source. OpenFGA (CNCF), SpiceDB from AuthZed, Auth0 FGA, Topaz and Oso Cloud all sell some version of "ask us whether this user may do this". Oso Cloud in particular positions itself on answering checks from data that stays in your own application database, which is a different bet from the copy-everything Zanzibar model. A new entrant needs a reason to exist. These are the questions I would want answered before writing code.</p>
+  <div class="grid">
+    <div class="card"><h3>1. Why would anyone pick yours?</h3><p>A fourth relationship-check API is a feature, not a product. The Zanzibar model is well understood and the incumbents are free.</p><p class="decide"><b>Decide</b>Choose one wedge and let it shape the design: Postgres-only operations with no extra datastore, explanations of every decision as a first-class API, tested schemas that gate deploys, SQL list filtering, or a small auditable Rust binary for regulated buyers.</p></div>
+    <div class="card"><h3>2. You sit in the hot path of every request</h3><p>Authorization runs before most things your customers serve. A network call per check adds a round trip to their p99 and ties their uptime to yours (see the figure below).</p><p class="decide"><b>Decide</b>Ship an SDK with a local decision cache and a Watch-fed invalidation path from the start, or accept that you are selling a latency tax.</p></div>
+    <div class="card"><h3>3. Consistency decides whether you are correct</h3><p>If a permission is revoked and the next check still says yes, you have the "new enemy" problem that Zanzibar's consistency tokens exist to solve. Adding tokens later breaks the API contract.</p><p class="decide"><b>Decide</b>Every write returns a revision token and every check accepts one, even if version 1 implements only two of the three consistency modes.</p></div>
+    <div class="card"><h3>4. Is one Postgres enough?</h3><p>It is a good start: transactions, MVCC snapshots that double as revisions, and operators who already know it. It strains on very deep graphs, resources with millions of subjects, and bulk imports.</p><p class="decide"><b>Decide</b>Walk the graph in Rust with batched index lookups, not recursive CTEs, and write down the scale at which you add a second store. Benchmark before choosing that number.</p></div>
+    <div class="card"><h3>5. Fail open or fail closed?</h3><p>When your service is unreachable, callers either block everyone or admit everyone. No single default suits every tenant.</p><p class="decide"><b>Decide</b>Fail closed by default, with a per-tenant stale-OK mode that serves cached decisions up to a maximum age. Never fail open for schema or key changes.</p></div>
+    <div class="card"><h3>6. Who keeps the data in sync?</h3><p>Customers must mirror their own relationships (membership, ownership, hierarchy) into your store. Dual writes fail and backfills hurt. You will debug their drift in support tickets.</p><p class="decide"><b>Decide</b>Offer bulk import, a reconciliation job and a change-data-capture recipe on day one, or consider a mode that reads their tables like Oso Cloud does.</p></div>
+    <div class="card"><h3>7. The schema language is the real product</h3><p>People live in the modeling language and its tooling: validation, versioning, what happens to existing tuples when a relation changes, how they test it.</p><p class="decide"><b>Decide</b>Ship schema tests (fixture tuples plus expected decisions) and require them to pass before a schema version can be activated.</p></div>
+    <div class="card"><h3>8. One tenant can starve the rest</h3><p>A deep <code>LookupResources</code> from one customer can eat the shared cluster. Multi-tenancy is a blast-radius question before it is a data-model question.</p><p class="decide"><b>Decide</b>Per-tenant quotas, cost limits on depth, fan-out and deadline, and a path to a dedicated cell for large customers.</p></div>
+    <div class="card"><h3>9. Build or fork?</h3><p>Forking an existing open-source engine reaches parity sooner. A Rust engine is a deliberate choice for footprint and memory safety in a security-critical component.</p><p class="decide"><b>Decide</b>With a spike: implement Check for nested groups, parent-child inheritance and exclusion, and see how long it takes. Check the licenses of anything you would fork.</p></div>
+  </div>
+
+  <h3 style="margin-top:28px">Where the decision runs changes the product</h3>
+  <figure>
+    <div class="scroll"><svg class="dia w2" viewBox="0 0 900 215" role="img" aria-label="Two options compared. A: every check makes a network round trip to the authorization cluster. B: the app asks a local decision point, which the cluster keeps current through a watch stream.">
+      <defs>
+        <marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+        <marker id="a0r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--risk)"/></marker>
+      </defs>
+      <rect class="pn" x="10" y="10" width="430" height="195" rx="6"/>
+      <rect class="pn" x="460" y="10" width="430" height="195" rx="6"/>
+      <text class="t" x="225" y="36">A · Every check calls the cluster</text>
+      <text class="t" x="675" y="36">B · Decide locally, cluster feeds the cache</text>
+      <rect class="bx" x="40" y="70" width="110" height="40" rx="4"/><text class="t" x="95" y="95">Your app</text>
+      <rect class="bd" x="290" y="70" width="120" height="40" rx="4"/><text class="t" x="350" y="95">AuthZ cluster</text>
+      <line class="ar risk" x1="150" y1="90" x2="288" y2="90" marker-end="url(#a0r)"/>
+      <text class="s r" x="220" y="82">+1 round trip per check</text>
+      <text class="s" x="225" y="150">Always fresh and simple to run.</text>
+      <text class="s" x="225" y="168">Their p99 now includes yours, and so does their uptime.</text>
+      <rect class="bx" x="480" y="70" width="90" height="40" rx="4"/><text class="t" x="525" y="95">Your app</text>
+      <rect class="bd" x="605" y="70" width="150" height="40" rx="4"/><text class="t" x="680" y="95">Local decision point</text>
+      <rect class="bd" x="790" y="70" width="90" height="40" rx="4"/><text class="t" x="835" y="95">Cluster</text>
+      <line class="ar" x1="570" y1="90" x2="603" y2="90" marker-end="url(#a0)"/>
+      <text class="s g" x="587" y="82">µs</text>
+      <line class="ar dash" x1="790" y1="90" x2="757" y2="90" marker-end="url(#a0)"/>
+      <text class="s" x="773" y="128">watch + fill</text>
+      <text class="s" x="675" y="150">Fast, and it rides out cluster blips.</text>
+      <text class="s" x="675" y="168">You now own invalidation and a bounded-staleness contract.</text>
+    </svg></div>
+    <figcaption>Option A is what most teams build first. Option B is what customers with strict latency budgets end up demanding. The design below supports B from the beginning through the Watch API and revision tokens.</figcaption>
+  </figure>
+</section>
+
+<section id="architecture">
+  <h2>2 · Architecture</h2>
+  <p>Two planes that share only PostgreSQL. The data plane answers checks and takes writes and must stay up. The control plane manages tenants, keys and schemas and may be briefly unavailable. Neither calls the other; a schema published by the control plane reaches engines because they read <code>schema_versions</code> and hear about changes through the changelog.</p>
+  <div class="legend"><span class="d">data plane (hot path)</span><span class="c">control plane</span><span class="r">cost or latency</span><span class="a">asynchronous</span></div>
+  <figure>
+    <div class="scroll"><svg class="dia w1" viewBox="0 0 1000 740" role="img" aria-label="Block diagram. Clients reach an edge load balancer. Behind it the data plane runs tonic gRPC and axum REST transports, shared middleware, and the Check, Lookup, Watch and Writer engines with a revision-keyed cache. The control plane runs an admin API, tenant and key management, audit, and a schema compiler. Both planes use connection pools into a PostgreSQL primary with a synchronous standby and read replicas.">
+      <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+
+      <rect class="bx" x="10" y="20" width="300" height="60" rx="4"/><text class="t" x="160" y="45">Your services (Rust, Go, Java…)</text><text class="s" x="160" y="64">SDK · gRPC over HTTP/2 · client-side cache</text>
+      <rect class="bx" x="340" y="20" width="300" height="60" rx="4"/><text class="t" x="490" y="45">React console · browsers</text><text class="s" x="490" y="64">REST/JSON · OIDC session</text>
+      <rect class="bx" x="680" y="20" width="310" height="60" rx="4"/><text class="t" x="835" y="45">CI/CD · Terraform</text><text class="s" x="835" y="64">schema push · dry-run in pull requests</text>
+      <line class="ar" x1="160" y1="80" x2="160" y2="98" marker-end="url(#a1)"/><text class="s l" x="168" y="94">gRPC</text>
+      <line class="ar" x1="490" y1="80" x2="490" y2="98" marker-end="url(#a1)"/><text class="s l" x="498" y="94">REST</text>
+      <line class="ar" x1="835" y1="80" x2="835" y2="98" marker-end="url(#a1)"/><text class="s l" x="843" y="94">REST / gRPC</text>
+
+      <rect class="bx" x="10" y="100" width="980" height="40" rx="4"/>
+      <text class="t" x="500" y="125">Edge · L7 load balancer · TLS 1.3 · mTLS for services · coarse rate limit · HTTP/2 connection draining</text>
+      <line class="ar" x1="166" y1="140" x2="166" y2="210" marker-end="url(#a1)"/><text class="s l" x="174" y="165">Check · Lookup · Write · Watch</text>
+      <line class="ar" x1="490" y1="140" x2="490" y2="210" marker-end="url(#a1)"/><text class="s l" x="498" y="165">same API, JSON</text>
+      <line class="ar" x1="836" y1="140" x2="836" y2="210" marker-end="url(#a1)"/><text class="s l" x="844" y="165">tenants · keys · schemas</text>
+
+      <rect class="pl d" x="10" y="185" width="630" height="315" rx="6"/><text class="lab d" x="634" y="201" text-anchor="end">DATA PLANE</text>
+      <rect class="pl c" x="680" y="185" width="310" height="315" rx="6"/><text class="lab c" x="984" y="201" text-anchor="end">CONTROL PLANE</text>
+
+      <rect class="bd" x="24" y="212" width="285" height="46" rx="4"/><text class="t" x="166" y="232">gRPC · tonic</text><text class="s" x="166" y="249">Permission · Relationship · Schema services</text>
+      <rect class="bd" x="341" y="212" width="285" height="46" rx="4"/><text class="t" x="483" y="232">REST · axum</text><text class="s" x="483" y="249">OpenAPI generated from the same contract</text>
+      <line class="ar" x1="166" y1="258" x2="166" y2="276" marker-end="url(#a1)"/><line class="ar" x1="483" y1="258" x2="483" y2="276" marker-end="url(#a1)"/>
+      <rect class="bd" x="24" y="276" width="602" height="40" rx="4"/><text class="t" x="325" y="301">tower layers: authn → tenant → quota → deadline → trace</text>
+
+      <line class="ar" x1="94" y1="316" x2="94" y2="336" marker-end="url(#a1)"/><line class="ar" x1="248" y1="316" x2="248" y2="336" marker-end="url(#a1)"/><line class="ar" x1="402" y1="316" x2="402" y2="336" marker-end="url(#a1)"/><line class="ar" x1="556" y1="316" x2="556" y2="336" marker-end="url(#a1)"/>
+      <rect class="bd" x="24" y="336" width="140" height="64" rx="4"/><text class="t" x="94" y="358">Check</text><text class="s" x="94" y="375">schema graph walk</text><text class="s" x="94" y="389">parallel dispatch</text>
+      <rect class="bd" x="178" y="336" width="140" height="64" rx="4"/><text class="t" x="248" y="358">Lookup · Expand</text><text class="s" x="248" y="375">reverse walk</text><text class="s" x="248" y="389">streamed results</text>
+      <rect class="bd" x="332" y="336" width="140" height="64" rx="4"/><text class="t" x="402" y="358">Watch</text><text class="s" x="402" y="375">changelog tail</text><text class="s" x="402" y="389">server stream</text>
+      <rect class="bd" x="486" y="336" width="140" height="64" rx="4"/><text class="t" x="556" y="358">Writer</text><text class="s" x="556" y="375">tuples + changelog</text><text class="s" x="556" y="389">one transaction</text>
+
+      <rect class="bd" x="24" y="424" width="300" height="44" rx="4"/><text class="t" x="174" y="444">Revision-keyed cache</text><text class="s" x="174" y="460">decisions + compiled schema · in process</text>
+      <line class="ar" x1="94" y1="400" x2="94" y2="422" marker-end="url(#a1)"/><text class="s l" x="102" y="415">get / put</text>
+
+      <rect class="bc" x="696" y="212" width="280" height="46" rx="4"/><text class="t" x="836" y="232">Admin API · axum</text><text class="s" x="836" y="249">tenants · API keys · schema versions</text>
+      <line class="ar" x1="836" y1="258" x2="836" y2="276" marker-end="url(#a1)"/>
+      <rect class="bc" x="696" y="276" width="280" height="40" rx="4"/><text class="t" x="836" y="301">same layers · admin-scoped keys</text>
+      <line class="ar" x1="763" y1="316" x2="763" y2="336" marker-end="url(#a1)"/><line class="ar" x1="908" y1="316" x2="908" y2="336" marker-end="url(#a1)"/>
+      <rect class="bc" x="696" y="336" width="135" height="64" rx="4"/><text class="t" x="763" y="358">Tenants · keys</text><text class="s" x="763" y="375">quotas</text><text class="s" x="763" y="389">rotation</text>
+      <rect class="bc" x="841" y="336" width="135" height="64" rx="4"/><text class="t" x="908" y="358">Audit · usage</text><text class="s" x="908" y="375">decision log</text><text class="s" x="908" y="389">rollups</text>
+      <line class="ar" x1="836" y1="316" x2="836" y2="422" marker-end="url(#a1)"/>
+      <rect class="bc" x="696" y="424" width="280" height="44" rx="4"/><text class="t" x="836" y="444">Schema compiler</text><text class="s" x="836" y="460">DSL → validated IR · dry-run · diff</text>
+
+      <rect class="bx" x="10" y="512" width="980" height="20" rx="3"/><text class="s" x="500" y="526">connection pools · sqlx per tier · PgBouncer (transaction mode)</text>
+      <line class="ar" x1="174" y1="468" x2="174" y2="510" marker-end="url(#a1)"/><text class="s l" x="182" y="492">miss: read at revision</text>
+      <line class="ar" x1="450" y1="400" x2="450" y2="510" marker-end="url(#a1)"/><text class="s" x="442" y="492" style="text-anchor:end">tail changelog</text>
+      <line class="ar" x1="600" y1="400" x2="600" y2="510" marker-end="url(#a1)"/><text class="s" x="592" y="492" style="text-anchor:end">write txn</text>
+      <line class="ar" x1="836" y1="468" x2="836" y2="510" marker-end="url(#a1)"/><text class="s l" x="844" y="492">schema_versions</text>
+
+      <line class="ar" x1="214" y1="532" x2="214" y2="588" marker-end="url(#a1)"/><text class="s l" x="222" y="552">writes · strong reads</text>
+      <line class="ar" x1="848" y1="532" x2="848" y2="588" marker-end="url(#a1)"/><text class="s l" x="856" y="552">reads at revision</text>
+      <rect class="pl g" x="10" y="560" width="980" height="120" rx="6"/><text class="lab" x="24" y="577">POSTGRESQL · HA</text>
+      <rect class="bx" x="24" y="590" width="380" height="74" rx="4"/><text class="t" x="214" y="612">Primary</text><text class="s" x="214" y="631">relationships · changelog (outbox) · schema_versions</text><text class="s" x="214" y="648">tenants · api_keys · audit_log (append-only)</text>
+      <rect class="bx" x="470" y="590" width="220" height="74" rx="4"/><text class="t" x="580" y="612">Sync standby</text><text class="s" x="580" y="631">RPO 0 in region</text><text class="s" x="580" y="648">failover target</text>
+      <rect class="bx" x="720" y="590" width="256" height="74" rx="4"/><text class="t" x="848" y="612">Read replicas × N</text><text class="s" x="848" y="631">serve reads once replay ≥ revision</text><text class="s" x="848" y="648">otherwise fall back to primary</text>
+      <line class="ar" x1="404" y1="627" x2="468" y2="627" marker-end="url(#a1)"/><text class="s" x="436" y="620">WAL</text>
+      <line class="ar" x1="690" y1="627" x2="718" y2="627" marker-end="url(#a1)"/><text class="s" x="704" y="620">WAL</text>
+
+      <rect class="bx" x="10" y="696" width="980" height="26" rx="3"/><text class="s" x="500" y="713">OpenTelemetry traces · Prometheus metrics · structured logs with decision ids (no raw subject data) · every tier emits</text>
+    </svg></div>
+    <figcaption>The data plane never waits on the control plane. Both reach Postgres through pooled connections; checks that hit the in-process cache never touch the database at all.</figcaption>
+  </figure>
+
+  <h3>Design rules that fall out of the diagram</h3>
+  <ul class="tight">
+    <li><b>One service core, two transports.</b> tonic and axum handlers are thin adapters over the same Rust service traits. The protobuf contract is the source of truth; the OpenAPI document is generated from it so REST and gRPC cannot drift.</li>
+    <li><b>One binary, several roles.</b> <code>authz serve</code> (API), <code>authz watcher</code>, <code>authz migrate</code>. Same image, different flags, so you scale and isolate roles without more build artifacts.</li>
+    <li><b>Everything is stateless except Postgres and an in-process cache.</b> A pod can be killed at any time. The cache is an optimization keyed by revision, so a cold cache costs latency, never correctness.</li>
+    <li><b>Every response carries a revision.</b> That is what lets replicas, caches and SDKs stay honest about freshness.</li>
+  </ul>
+
+  <h3>Stack choices</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Concern</th><th>Choice</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Runtime, HTTP</td><td class="m">tokio, axum, tower</td><td>Shared middleware stack across REST and gRPC (auth, quota, deadline, tracing).</td></tr>
+      <tr><td>gRPC</td><td class="m">tonic, prost</td><td>Generated server and client stubs; streaming for Lookup, Import and Watch.</td></tr>
+      <tr><td>Database</td><td class="m">sqlx</td><td>Async, compile-time checked queries, explicit control over transactions and snapshots.</td></tr>
+      <tr><td>Cache</td><td class="m">moka</td><td>In-process, size and time bounded, supports per-entry expiry.</td></tr>
+      <tr><td>TLS</td><td class="m">rustls</td><td>Memory-safe TLS 1.3 for listeners and for the Postgres connection.</td></tr>
+      <tr><td>Schema DSL</td><td class="m">chumsky or pest</td><td>Parser with good error recovery, since schema errors are the most common user-facing error.</td></tr>
+      <tr><td>Telemetry</td><td class="m">tracing, opentelemetry</td><td>One instrumentation layer for traces, metrics and logs.</td></tr>
+      <tr><td>Console</td><td class="m">React + TypeScript</td><td>Typed client generated from the OpenAPI document.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Storage sketch</h3>
+  <p>Revisions come from Postgres transaction snapshots, as SpiceDB's Postgres backend does. A tuple is visible at a revision if it was created before that snapshot and not yet deleted. This is a starting point, not a finished schema.</p>
+<pre>CREATE TABLE relationship (
+  tenant_id     uuid  NOT NULL,
+  resource_type text  NOT NULL,
+  resource_id   text  NOT NULL,
+  relation      text  NOT NULL,
+  subject_type  text  NOT NULL,
+  subject_id    text  NOT NULL,
+  subject_rel   text  NOT NULL DEFAULT '',
+  caveat        jsonb,
+  created_xid   xid8  NOT NULL DEFAULT pg_current_xact_id(),
+  deleted_xid   xid8  NOT NULL DEFAULT '9223372036854775807',
+  PRIMARY KEY (tenant_id, resource_type, resource_id, relation,
+               subject_type, subject_id, subject_rel, created_xid)
+);
+-- reverse index for Lookup*:
+--   (tenant_id, subject_type, subject_id, subject_rel, resource_type, relation)
+
+CREATE TABLE changelog (            -- written in the same transaction as the tuple
+  revision  xid8   NOT NULL,
+  seq       bigserial,
+  tenant_id uuid   NOT NULL,
+  op        text   NOT NULL,        -- TOUCH | DELETE
+  tuple     jsonb  NOT NULL,
+  PRIMARY KEY (revision, seq)
+);
+-- also: schema_versions, tenants, api_keys, audit_log.
+-- Row-level security on every table, keyed on current_setting('app.tenant_id').</pre>
+</section>
+
+<section id="path">
+  <h2>3 · Request path and consistency</h2>
+  <p>A Check is a read at a revision. The caller says how fresh the answer must be; the service picks the cheapest place that can honor it.</p>
+  <figure>
+    <div class="scroll"><svg class="dia w2" viewBox="0 0 890 300" role="img" aria-label="Check request path: caller, edge, authentication and tenant resolution, cache, evaluator, Postgres. A cache hit returns directly to the caller. A miss continues to the evaluator and a Postgres snapshot read. The evaluator emits a decision log asynchronously. Latency budgets are shown under each stage.">
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+        <marker id="a2d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--data)"/></marker>
+      </defs>
+      <rect class="bx" x="560" y="14" width="170" height="40" rx="4"/><text class="t" x="645" y="32">Decision log</text><text class="s" x="645" y="47">async, off the hot path</text>
+      <line class="ar dash" x1="645" y1="110" x2="645" y2="56" marker-end="url(#a2)"/>
+      <path class="ar hit" d="M485 110 V84 H65 V108" marker-end="url(#a2d)"/>
+      <text class="s g" x="275" y="77">cache hit: return the decision</text>
+
+      <rect class="bx" x="10" y="110" width="110" height="60" rx="4"/><text class="t" x="65" y="136">Caller</text><text class="s" x="65" y="154">carries token</text>
+      <rect class="bd" x="145" y="110" width="100" height="60" rx="4"/><text class="t" x="195" y="136">Edge</text><text class="s" x="195" y="154">TLS · route</text>
+      <rect class="bd" x="270" y="110" width="130" height="60" rx="4"/><text class="t" x="335" y="136">Authn · tenant</text><text class="s" x="335" y="154">key → tenant, quota</text>
+      <rect class="bd" x="425" y="110" width="120" height="60" rx="4"/><text class="t" x="485" y="136">Cache</text><text class="s" x="485" y="154">tenant+tuple+rev</text>
+      <rect class="bd" x="570" y="110" width="150" height="60" rx="4"/><text class="t" x="645" y="136">Evaluator</text><text class="s" x="645" y="154">walk schema graph</text>
+      <rect class="bx" x="745" y="110" width="130" height="60" rx="4"/><text class="t" x="810" y="136">Postgres</text><text class="s" x="810" y="154">snapshot at revision</text>
+      <line class="ar" x1="120" y1="140" x2="143" y2="140" marker-end="url(#a2)"/><line class="ar" x1="245" y1="140" x2="268" y2="140" marker-end="url(#a2)"/><line class="ar" x1="400" y1="140" x2="423" y2="140" marker-end="url(#a2)"/><line class="ar" x1="545" y1="140" x2="568" y2="140" marker-end="url(#a2)"/><line class="ar" x1="720" y1="140" x2="743" y2="140" marker-end="url(#a2)"/>
+
+      <text class="lab" x="10" y="192">BUDGET</text>
+      <text class="s" x="195" y="192">≤ 1 ms</text><text class="s" x="335" y="192">≤ 0.5 ms</text><text class="s" x="485" y="192">≤ 0.2 ms</text><text class="s" x="645" y="192">1–5 ms</text><text class="s" x="810" y="192">2–10 ms</text>
+      <path class="br" d="M145 224 V232 H545 V224"/><text class="s g" x="345" y="249">hit path ≈ 2 ms server-side</text>
+      <path class="br" d="M145 262 V270 H875 V262"/><text class="s r" x="510" y="288">miss path ≈ 8–20 ms · p99 targets, to be validated by load tests</text>
+    </svg></div>
+    <figcaption>The budget row is a set of targets to design against, not measurements. The hit path never leaves the pod; the miss path pays for graph evaluation and one or more indexed reads.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="scroll"><svg class="dia w2" viewBox="0 0 900 250" role="img" aria-label="Write path: a write call opens a Postgres transaction that writes the tuple and a changelog row, commits and returns a revision token to the caller. A watch streamer tails the changelog and feeds cache invalidation, webhooks and audit export.">
+      <defs>
+        <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+        <marker id="a3d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--data)"/></marker>
+      </defs>
+      <rect class="bx" x="10" y="90" width="130" height="64" rx="4"/><text class="t" x="75" y="115">Write call</text><text class="s" x="75" y="134">idempotency key</text>
+      <rect class="bd" x="170" y="90" width="170" height="64" rx="4"/><text class="t" x="255" y="115">Postgres txn</text><text class="s" x="255" y="134">tuple + changelog row</text>
+      <rect class="bd" x="370" y="90" width="150" height="64" rx="4"/><text class="t" x="445" y="115">Commit</text><text class="s" x="445" y="134">revision = snapshot</text>
+      <rect class="bd" x="550" y="90" width="140" height="64" rx="4"/><text class="t" x="620" y="115">Watch streamer</text><text class="s" x="620" y="134">tails changelog</text>
+      <rect class="bx" x="720" y="30" width="170" height="34" rx="4"/><text class="t" x="805" y="52">Cache invalidation</text>
+      <rect class="bx" x="720" y="80" width="170" height="34" rx="4"/><text class="t" x="805" y="102">Webhooks (outbox)</text>
+      <rect class="bx" x="720" y="130" width="170" height="34" rx="4"/><text class="t" x="805" y="152">Audit / CDC export</text>
+      <line class="ar" x1="140" y1="122" x2="168" y2="122" marker-end="url(#a3)"/><line class="ar" x1="340" y1="122" x2="368" y2="122" marker-end="url(#a3)"/><line class="ar dash" x1="520" y1="122" x2="548" y2="122" marker-end="url(#a3)"/>
+      <line class="ar dash" x1="690" y1="115" x2="718" y2="47" marker-end="url(#a3)"/><line class="ar dash" x1="690" y1="122" x2="718" y2="97" marker-end="url(#a3)"/><line class="ar dash" x1="690" y1="130" x2="718" y2="147" marker-end="url(#a3)"/>
+      <path class="ar hit" d="M445 154 V200 H75 V156" marker-end="url(#a3d)"/>
+      <text class="s g" x="260" y="218">returns the revision token; the caller sends it with its next Check</text>
+    </svg></div>
+    <figcaption>The tuple and its changelog row commit together, so Watch can never miss a change. The returned token is what makes read-your-writes possible without forcing every check to the primary.</figcaption>
+  </figure>
+
+  <div class="tw"><table>
+    <thead><tr><th>Consistency mode</th><th>Behavior</th><th>Use it for</th></tr></thead>
+    <tbody>
+      <tr><td class="m">minimize_latency</td><td>Any cached or replica state within the configured staleness bound.</td><td>Rendering UI, list views, low-risk reads.</td></tr>
+      <tr><td class="m">at_least_as_fresh(token)</td><td>Serve only from a source whose revision is at or past the token; otherwise wait briefly or use the primary.</td><td>Read-your-writes after a grant or revoke. The default for write flows.</td></tr>
+      <tr><td class="m">fully_consistent</td><td>Evaluate on the primary at the latest snapshot.</td><td>Rare, high-stakes checks. Expensive; quota it.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="interfaces">
+  <h2>4 · Interfaces: gRPC and REST</h2>
+  <p>gRPC is the primary interface for service-to-service callers. REST mirrors it for browsers, scripts and teams that do not want a generated client. Browsers cannot speak native gRPC, and adding a grpc-web gateway adds a moving part, so the React console uses REST only. The caller's tenant comes from its credential, never from a path or body field.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Service</th><th>gRPC method</th><th>REST route</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="5">Permission</td><td class="m">Check</td><td class="m">POST /v1/permissions/check</td><td>Idempotent. A denial is a normal answer: HTTP 200 with <code>decision: DENIED</code>, never 403.</td></tr>
+      <tr><td class="m">BulkCheck</td><td class="m">POST /v1/permissions/check-bulk</td><td>Capped batch size; per-item results, one revision.</td></tr>
+      <tr><td class="m">LookupResources</td><td class="m">POST /v1/permissions/lookup-resources</td><td>Server stream; REST uses NDJSON. Cost-limited, cursor-paged.</td></tr>
+      <tr><td class="m">LookupSubjects</td><td class="m">POST /v1/permissions/lookup-subjects</td><td>Same as above.</td></tr>
+      <tr><td class="m">Explain</td><td class="m">POST /v1/permissions/explain</td><td>Returns the evaluation tree that produced a decision. Powers the console's "why?" view.</td></tr>
+      <tr><td rowspan="5">Relationship</td><td class="m">Write</td><td class="m">POST /v1/relationships/write</td><td>Atomic batch with preconditions. Returns the revision token. Requires an idempotency key (<code>Idempotency-Key</code> header on REST).</td></tr>
+      <tr><td class="m">Read</td><td class="m">POST /v1/relationships/read</td><td>Filtered, streamed.</td></tr>
+      <tr><td class="m">Delete</td><td class="m">POST /v1/relationships/delete</td><td>By filter, with a limit and a dry-run flag.</td></tr>
+      <tr><td class="m">Import (client stream)</td><td class="m">POST /v1/relationships/import</td><td>NDJSON upload. Chunked transactions, resumable.</td></tr>
+      <tr><td class="m">Watch</td><td class="m">GET /v1/watch</td><td>Server stream; REST uses Server-Sent Events. Resumes from a revision.</td></tr>
+      <tr><td rowspan="3">Schema</td><td class="m">WriteSchema / ReadSchema</td><td class="m">PUT, GET /v1/schemas/{version}</td><td>Writes create an inactive version. Activation is a separate, audited step.</td></tr>
+      <tr><td class="m">ValidateSchema</td><td class="m">POST /v1/schemas:validate</td><td>Parse, cycle check, diff against the active version.</td></tr>
+      <tr><td class="m">TestSchema</td><td class="m">POST /v1/schemas:test</td><td>Runs fixture tuples and expected decisions. Required before activation.</td></tr>
+      <tr><td>Admin</td><td class="m">Tenant, ApiKey, AuditQuery</td><td class="m">/v1/admin/…</td><td>Control plane only; separate listener and scoped keys.</td></tr>
+      <tr><td>Health</td><td class="m">grpc.health.v1.Health</td><td class="m">GET /healthz, /readyz</td><td>Readiness includes "caught up with the changelog". gRPC reflection is off in production.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Error mapping</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Condition</th><th>gRPC status</th><th>HTTP</th></tr></thead>
+    <tbody>
+      <tr><td>Malformed request, invalid schema reference</td><td class="m">INVALID_ARGUMENT</td><td class="m">400</td></tr>
+      <tr><td>Missing or bad credential</td><td class="m">UNAUTHENTICATED</td><td class="m">401</td></tr>
+      <tr><td>Credential lacks scope for this operation</td><td class="m">PERMISSION_DENIED</td><td class="m">403</td></tr>
+      <tr><td>Unknown tenant resource, schema version</td><td class="m">NOT_FOUND</td><td class="m">404</td></tr>
+      <tr><td>Precondition failed, duplicate idempotency key with different body</td><td class="m">FAILED_PRECONDITION / ALREADY_EXISTS</td><td class="m">409 / 412</td></tr>
+      <tr><td>Quota or cost limit exceeded</td><td class="m">RESOURCE_EXHAUSTED</td><td class="m">429 with <code>Retry-After</code></td></tr>
+      <tr><td>Overloaded, draining, no healthy dependency</td><td class="m">UNAVAILABLE</td><td class="m">503 with <code>Retry-After</code></td></tr>
+      <tr><td>Deadline reached</td><td class="m">DEADLINE_EXCEEDED</td><td class="m">504</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="tight">
+    <li><b>Contract.</b> Package <code>authz.v1</code>, route prefix <code>/v1</code>. Additive changes only within a version; field numbers are never reused. Run a breaking-change check on the protobuf files in CI.</li>
+    <li><b>Deadlines.</b> gRPC uses the standard deadline; REST accepts a timeout header and applies the same server-side cap. Both propagate into the Postgres statement timeout.</li>
+    <li><b>Retries.</b> SDKs retry only idempotent calls and <code>UNAVAILABLE</code>, with jittered backoff and a retry budget so a brownout does not become a stampede.</li>
+  </ul>
+</section>
+
+<section id="security">
+  <h2>5 · Security</h2>
+  <p>An authorization service is the most privileged dependency your customers have. A bug here is a breach in every product that trusts it, so the design assumes mistakes and limits their reach.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Layer</th><th>Control</th></tr></thead>
+    <tbody>
+      <tr><td>Transport</td><td>TLS 1.3 on every listener through rustls. Mutual TLS for service-to-service callers, with an optional SPIFFE identity mapped to a tenant. No plaintext listener outside local development. TLS with certificate verification to Postgres.</td></tr>
+      <tr><td>Caller identity</td><td>API keys are random, have a visible prefix for lookup, are stored only as hashes, and carry one scope each (<code>check</code>, <code>write</code>, <code>schema</code>, <code>admin</code>) and one tenant and environment. A key that can Check cannot Write. For enterprises, OAuth2 client-credentials JWTs validated against a JWKS, short-lived.</td></tr>
+      <tr><td>Console users</td><td>OIDC authorization code with PKCE. The browser holds an HttpOnly, Secure, SameSite session cookie issued by the API; no tokens in <code>localStorage</code>. CSRF protection on every state-changing cookie-authenticated route. Strict CSP, no inline scripts, pinned dependencies.</td></tr>
+      <tr><td>Authorizing the service itself</td><td>Admin actions are decided by this engine, on a reserved system tenant. If the product cannot express its own admin rules, that is a signal about the product.</td></tr>
+      <tr><td>Tenant isolation</td><td>The tenant id leads every primary key and index. All queries go through one repository layer that takes a <code>TenantId</code> type and has no unscoped escape hatch. Postgres row-level security is a second wall, set per transaction. Cache keys include the tenant. A test suite tries cross-tenant reads on every endpoint and must fail closed.</td></tr>
+      <tr><td>Abuse and DoS</td><td>Per-request limits on graph depth, fan-out, batch size, body size and deadline. Per-tenant token buckets plus cost-based admission for Lookup calls. Backpressure on streams. Schema compile rejects cycles that cannot terminate.</td></tr>
+      <tr><td>Data protection</td><td>Relationships hold opaque ids, not personal data; document that as a customer rule. Encryption at rest through the storage layer or KMS. Secrets and signing keys in a KMS, rotated with overlap windows.</td></tr>
+      <tr><td>Audit</td><td>Append-only record of every admin action and every decision (decision id, tenant, subject, resource, permission, result, revision, schema version, latency). Denials always logged; allows can be sampled per tenant. Export to the customer's SIEM.</td></tr>
+      <tr><td>Supply chain</td><td><code>#![forbid(unsafe_code)]</code> in application crates, <code>cargo-deny</code> and <code>cargo-audit</code> in CI, an SBOM per release, signed container images, and fuzzing of the schema parser and request decoders.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Threats worth a named test</h3>
+  <ul class="tight">
+    <li><b>Stale allow after revoke.</b> Covered by revision tokens, bounded cache TTLs and Watch invalidation. Test: revoke, then Check with the returned token must deny on every path.</li>
+    <li><b>Cache poisoning across schema versions.</b> Include the schema version in the cache key and flush on activation.</li>
+    <li><b>Cross-tenant leak through a shared cache or pool.</b> Tenant id in every key; <code>SET LOCAL</code> for row-level security so pooled connections cannot carry it over.</li>
+    <li><b>Stolen API key.</b> Narrow scopes, per-key rate limits, optional IP allowlists, rotation, and alerts on use from a new network.</li>
+    <li><b>A bad schema push.</b> Validation, tests as a deploy gate, staged activation, and one-step rollback to the previous version.</li>
+  </ul>
+</section>
+
+<section id="availability">
+  <h2>6 · Availability</h2>
+  <p>Treat Check as the product and everything else as optional. Isolate it so a stuck import, a slow admin query or a webhook backlog cannot take it down.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Objective</th><th>Starting target</th></tr></thead>
+    <tbody>
+      <tr><td>Check availability</td><td>99.99% monthly</td></tr>
+      <tr><td>Check latency, server side</td><td>p99 under 5 ms on cache hit, under 25 ms on miss</td></tr>
+      <tr><td>Write latency</td><td>p99 under 100 ms</td></tr>
+      <tr><td>Watch lag</td><td>p99 under 1 s</td></tr>
+      <tr><td>Recovery in region</td><td>RPO 0 (synchronous standby), RTO under 5 minutes by automated failover</td></tr>
+      <tr><td>Recovery across regions</td><td>RPO of seconds (asynchronous physical replica), RTO set by a rehearsed procedure</td></tr>
+    </tbody>
+  </table></div>
+  <p class="src">These are proposals to argue about, not measured results. Pick the numbers you can afford to defend, then load-test against them.</p>
+
+  <h3>What fails and what happens</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Failure</th><th>Effect</th><th>Response</th></tr></thead>
+    <tbody>
+      <tr><td>API pod dies</td><td>In-flight requests fail on that pod.</td><td>At least 3 pods across zones, readiness gates, graceful drain with HTTP/2 GOAWAY, clients retry <code>UNAVAILABLE</code>.</td></tr>
+      <tr><td>Postgres primary fails</td><td>Writes pause. Checks continue from cache and replicas within the staleness bound.</td><td>Automated promotion of the synchronous standby. Physical replication preserves transaction ids, so existing revision tokens stay valid; do not use logical replication for this path.</td></tr>
+      <tr><td>Replica lag</td><td>A replica cannot satisfy a token.</td><td>Token-aware routing: wait briefly, then fall back to the primary.</td></tr>
+      <tr><td>Cache cold after deploy</td><td>Miss storm hits Postgres.</td><td>Request coalescing, jittered expiry, rolling deploys with a warm-up step.</td></tr>
+      <tr><td>Noisy tenant</td><td>Shared capacity drains.</td><td>Quotas and cost limits; move the tenant to a dedicated cell.</td></tr>
+      <tr><td>Bad schema activated</td><td>Wrong decisions.</td><td>Engines keep the last N versions. Rollback is a pointer change, not a data change.</td></tr>
+      <tr><td>Webhook or export consumer down</td><td>Backlog grows.</td><td>Outbox with retry and a dead-letter table. Check is unaffected.</td></tr>
+      <tr><td>Region loss</td><td>Total outage in that region.</td><td>Active-passive: promote the cross-region replica, shift traffic by DNS or a global load balancer. Active-active is deferred because revision tokens are scoped to one primary.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>REST and gRPC specifics</h3>
+  <ul class="tight">
+    <li><b>Long-lived gRPC connections defeat connection-level balancing.</b> One HTTP/2 connection carries many calls, so a plain L4 balancer pins a client to one pod. Use an L7 balancer that understands gRPC, or client-side balancing over a headless service. Set a maximum connection age and send GOAWAY so load rebalances.</li>
+    <li><b>Bulkheads.</b> Separate listeners and concurrency limits for Check, Write and Import, and Admin. A flood of imports must not queue a single check.</li>
+    <li><b>Load shedding.</b> Reject early with <code>RESOURCE_EXHAUSTED</code> or 429 and <code>Retry-After</code> when a pod passes its concurrency budget; failing fast is kinder than timing out.</li>
+    <li><b>Probes.</b> Use the gRPC health service for orchestrator probes. <code>/readyz</code> reports not-ready while the pod is behind on the changelog or cannot reach any database.</li>
+    <li><b>SDK defaults.</b> Fail closed, a short local decision cache, an optional per-tenant stale-OK window, and no retries on writes without an idempotency key.</li>
+    <li><b>Database changes.</b> Expand, migrate, contract. Old and new binaries must both run against the in-between schema during a rolling deploy.</li>
+  </ul>
+</section>
+
+<section id="console">
+  <h2>7 · Experience layer: React console</h2>
+  <p>The console is a client of the public REST API like any other, not a privileged backdoor. That keeps the API honest and gives customers everything the console can do.</p>
+  <div class="grid">
+    <div class="card"><h3>Schema workspace</h3><p>Code editor with live validation, a diff against the active version, a test runner for fixture decisions, and an activate button that stays disabled until tests pass.</p></div>
+    <div class="card"><h3>Why was this decided?</h3><p>Paste or pick a subject, permission and resource. See the evaluation tree from the Explain endpoint, with each relation that granted or blocked access. This is where the product earns trust.</p></div>
+    <div class="card"><h3>Relationship explorer</h3><p>Browse tuples by resource or subject, see inbound and outbound edges, and preview the effect of a delete before running it.</p></div>
+    <div class="card"><h3>Check playground</h3><p>Run checks with a consistency mode selector and a revision field, so people can see staleness behavior instead of reading about it.</p></div>
+    <div class="card"><h3>Audit and live tail</h3><p>Searchable decision and admin log, with a live tail over Server-Sent Events from the Watch endpoint.</p></div>
+    <div class="card"><h3>Keys, tenants, usage</h3><p>Scoped key creation with one-time secret display, rotation, quotas, and latency and error charts built from the service's own metrics.</p></div>
+  </div>
+</section>
+
+<section id="repos">
+  <h2>8 · Repositories</h2>
+  <p>Seven required repositories under the <code>dizauth</code> organization, plus one org-level repo for shared CI. The contract, engine, schema compiler, transports and migrations stay together in <code>dizauth/dizauth</code> so one reviewed commit can change a protobuf message and everything that depends on it. Everything else consumes a versioned artifact from that repo.</p>
+  <figure>
+    <div class="scroll"><svg class="dia w2" viewBox="0 0 900 300" role="img" aria-label="Repository dependencies. The examples repo supplies expected decisions to CI in dizauth/dizauth. dizauth/dizauth publishes protobuf contracts to ts-sdk and rs-sdk, an OpenAPI document to console and docs, and a container image to infra.">
+      <defs>
+        <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+      </defs>
+      <rect class="bx" x="10" y="120" width="150" height="60" rx="4"/><text class="t" x="85" y="146">dizauth/examples</text><text class="s" x="85" y="164">schemas + fixtures</text>
+      <rect class="bd" x="290" y="110" width="180" height="80" rx="4"/><text class="t" x="380" y="142">dizauth/dizauth</text><text class="s" x="380" y="160">contract · engine · CLI</text><text class="s" x="380" y="176">Rust workspace</text>
+      <line class="ar" x1="160" y1="150" x2="288" y2="150" marker-end="url(#a4)"/><text class="s" x="224" y="142">expected decisions</text>
+      <line class="ar" x1="470" y1="150" x2="540" y2="150"/>
+      <line class="ar" x1="540" y1="40" x2="540" y2="260"/>
+      <line class="ar" x1="540" y1="40" x2="618" y2="40" marker-end="url(#a4)"/><text class="s" x="579" y="34">protos</text>
+      <line class="ar" x1="540" y1="95" x2="618" y2="95" marker-end="url(#a4)"/><text class="s" x="579" y="89">protos</text>
+      <line class="ar" x1="540" y1="150" x2="618" y2="150" marker-end="url(#a4)"/><text class="s" x="579" y="144">OpenAPI</text>
+      <line class="ar" x1="540" y1="205" x2="618" y2="205" marker-end="url(#a4)"/><text class="s" x="579" y="199">image</text>
+      <line class="ar" x1="540" y1="260" x2="618" y2="260" marker-end="url(#a4)"/><text class="s" x="579" y="254">OpenAPI</text>
+      <rect class="bx" x="620" y="20" width="260" height="40" rx="4"/><text class="t" x="750" y="38">dizauth/ts-sdk</text><text class="s" x="750" y="53">TypeScript client + decision cache</text>
+      <rect class="bx" x="620" y="75" width="260" height="40" rx="4"/><text class="t" x="750" y="93">dizauth/rs-sdk</text><text class="s" x="750" y="108">Rust client + decision cache</text>
+      <rect class="bx" x="620" y="130" width="260" height="40" rx="4"/><text class="t" x="750" y="148">dizauth/console</text><text class="s" x="750" y="163">React app, generated REST client</text>
+      <rect class="bx" x="620" y="185" width="260" height="40" rx="4"/><text class="t" x="750" y="203">dizauth/infra</text><text class="s" x="750" y="218">deploys the signed image</text>
+      <rect class="bx" x="620" y="240" width="260" height="40" rx="4"/><text class="t" x="750" y="258">dizauth/docs</text><text class="s" x="750" y="273">API reference built from OpenAPI</text>
+    </svg></div>
+    <figcaption>Dependencies run in one direction. The engine repo publishes a protobuf release, an OpenAPI document and a container image; nothing downstream is imported back into it. The examples repo's fixtures also run in the SDK repos' CI as conformance tests.</figcaption>
+  </figure>
+  <div class="tw"><table>
+    <thead><tr><th>Repository</th><th>Contents</th><th>Publishes</th></tr></thead>
+    <tbody>
+      <tr><td class="m">dizauth/dizauth</td><td>Protobuf contract, engine, schema compiler, tonic and axum transports, <code>serve</code>, <code>watcher</code> and <code>migrate</code> roles, SQL migrations, CLI, load-test harness, local <code>docker compose</code></td><td>Signed container image, CLI binaries, tagged protos, OpenAPI document</td></tr>
+      <tr><td class="m">dizauth/console</td><td>React and TypeScript console, client generated from the OpenAPI document</td><td>Static bundle or image</td></tr>
+      <tr><td class="m">dizauth/ts-sdk</td><td>TypeScript client with the local decision cache</td><td>npm package (name to be checked)</td></tr>
+      <tr><td class="m">dizauth/rs-sdk</td><td>Rust client with the local decision cache</td><td>crates.io package (name to be checked)</td></tr>
+      <tr><td class="m">dizauth/infra</td><td>Helm or Terraform, Postgres HA and failover runbooks, dashboards, alerts</td><td>Deployment configuration</td></tr>
+      <tr><td class="m">dizauth/docs</td><td>Public documentation site</td><td>Static site</td></tr>
+      <tr><td class="m">dizauth/examples</td><td>Example schemas with fixture tuples and expected decisions</td><td>Conformance vectors</td></tr>
+      <tr><td class="m">dizauth/.github</td><td>Shared CI workflows, security policy, issue and PR templates (recommended)</td><td>Reusable workflows</td></tr>
+    </tbody>
+  </table></div>
+  <ul class="tight">
+    <li><b>Naming.</b> SDK repos follow the common <code>&lt;language&gt;-sdk</code> pattern (<code>ts-sdk</code>, <code>rs-sdk</code>, later <code>go-sdk</code> and <code>java-sdk</code>). Package names on npm and crates.io are separate decisions.</li>
+    <li><b>Add only if needed.</b> <code>dizauth/api</code> if the protos drift between the engine and the SDKs; <code>dizauth/website</code> if marketing should be separate from the docs; a Terraform provider or GitHub Action for schema push once customers ask for schema-as-code.</li>
+  </ul>
+</section>
+
+<section id="decisions">
+  <h2>9 · Decisions to make, and a build order</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Decision</th><th>Recommendation</th><th>Revisit when</th></tr></thead>
+    <tbody>
+      <tr><td>Wedge</td><td>Postgres-only operations, decision explanations, and schema tests as a deploy gate. All three are cheap to build together and hard for incumbents to bolt on.</td><td>Customer interviews say otherwise.</td></tr>
+      <tr><td>Model</td><td>Relationship-based, with conditional tuples (caveats) for attributes. Not a general policy language in version 1.</td><td>Several design partners need rules that tuples cannot express.</td></tr>
+      <tr><td>Consistency</td><td>Revision tokens and all three modes in the API from day one.</td><td>Never; this is the hardest thing to retrofit.</td></tr>
+      <tr><td>Evaluation</td><td>Graph walk in Rust with batched index reads, not recursive SQL.</td><td>Benchmarks show a clear loss.</td></tr>
+      <tr><td>Failure default</td><td>Fail closed, per-tenant stale-OK with a maximum age.</td><td>A customer needs fail-open for a specific low-risk surface.</td></tr>
+      <tr><td>Regions</td><td>Single region active, second region passive.</td><td>A customer needs low-latency writes on two continents.</td></tr>
+      <tr><td>SDKs</td><td>Rust and TypeScript first, generated from the contract, with a hand-tuned decision cache.</td><td>Design partners name their languages.</td></tr>
+      <tr><td>Licensing</td><td>Undecided. Open core versus fully hosted changes your roadmap and your trust story.</td><td>Before the first public release.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Suggested build order</h3>
+  <ul class="tight">
+    <li><b>Phase 1, a correct core.</b> Schema DSL and compiler, tuple store, Check and Write over gRPC, tenant isolation, revision tokens, and a benchmark harness. Prove the three hard schema patterns first.</li>
+    <li><b>Phase 2, usable by others.</b> REST and OpenAPI, Read and Import, Watch, API keys and quotas, schema tests and activation, the console's schema workspace and "why?" view, first SDKs.</li>
+    <li><b>Phase 3, production grade.</b> Lookup and Expand with cost limits, local decision points in the SDK, HA runbooks and failover drills, audit export, SOC 2 groundwork.</li>
+    <li><b>Phase 4, scale and reach.</b> Dedicated cells, cross-region standby, a mode that reads customer tables, and anything the market asked for that tuples cannot express.</li>
+  </ul>
+
+  <h3>Sources</h3>
+  <ul class="tight src">
+    <li><a href="https://builtin.com/articles/fusionauth-acquires-permify-20251125">FusionAuth acquires Permify (Built In)</a></li>
+    <li><a href="https://www.einpresswire.com/article/868633639/fusionauth-acquires-permify-unifying-authn-authz-in-a-single-deploy-anywhere-platform">FusionAuth announcement of the Permify acquisition</a></li>
+    <li><a href="https://www-webflow.osohq.com/learn/openfga-alternatives">Oso: OpenFGA alternatives (vendor comparison, read with that in mind)</a></li>
+    <li><a href="https://github.com/Permify/permify">Permify repository</a></li>
+  </ul>
+</section>
+</div>
+
+</body></html>
